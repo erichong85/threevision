@@ -1,0 +1,1525 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D几何体三视图交互展示 (第一视角投影, Z-up, 原点坐标系)</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* 应用6-3-1色彩法则 */
+        :root {
+            /* 主色 (60%) - 中性色 */
+            --primary-bg: #f8f9fa;
+            --panel-bg: #ffffff;
+            
+            /* 辅助色 (30%) - 品牌色 */
+            --primary-color: #1a73e8;
+            --primary-light: #e8f0fe;
+            --primary-dark: #0d47a1;
+            
+            /* 强调色 (10%) - 鲜艳色 */
+            --accent-color: #34a853;
+            
+            /* 文本色 */
+            --text-color: #202124;
+            --subtle-text-color: #5f6368;
+            
+            /* 其他 */
+            --border-color: #dadce0;
+            --shadow-light: 0 4px 12px rgba(0, 0, 0, 0.08);
+            --shadow-deep: 0 8px 24px rgba(0, 0, 0, 0.12);
+        }
+
+        *{margin:0;padding:0;box-sizing:border-box}
+
+        body{
+            font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: var(--background-color);
+            color: var(--text-color);
+            display:flex;
+            flex-direction:column;
+            align-items:center;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 32px;
+            max-width: 900px;
+            padding: 0 16px;
+        }
+        
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 16px;
+            color: #000000;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+        }
+        
+        .description {
+            font-size: 1.125rem;
+            color: var(--subtle-text-color);
+            margin-bottom: 24px;
+            max-width: 700px;
+        }
+
+        .container{display:flex;flex-wrap:wrap;justify-content:center;gap:30px;width:100%;max-width:1400px}
+
+        .canvas-wrapper {
+            flex: 1 1 500px;
+            min-width: 350px;
+            height: 500px;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: var(--shadow-deep);
+            position: relative;
+            background: var(--panel-bg);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+            border: 1px solid var(--border-color);
+            box-shadow: var(--shadow-light);
+        }
+        
+        .canvas-wrapper:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.15);
+        }
+
+        #canvas-container{width:100%;height:100%}
+
+        .loading{position:absolute;top:0;left:0;width:100%;height:100%;display:flex;justify-content:center;align-items:center;background:rgba(255,255,255,.7);z-index:10;transition:opacity .5s; opacity: 0; display: none;}
+        .loading.show {
+            display: flex;
+            opacity: 1;
+        }
+        .spinner{width:60px;height:60px;border:5px solid rgba(0, 123, 255, 0.3);border-radius:50%;border-top-color:var(--primary-color);animation:spin 1s ease-in-out infinite}
+        @keyframes spin{to{transform:rotate(360deg)}}
+
+        .controls-panel {
+            flex: 0 0 380px;
+            background: var(--panel-bg);
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: var(--shadow-light);
+            border: 1px solid var(--border-color);
+            transition: transform 0.3s ease;
+            color: #000000;  /* 新增文字颜色设置 */
+        }
+        
+        .controls-panel:hover {
+            transform: translateY(-2px);
+        }
+
+        .control-group{margin-bottom:20px}
+        .control-group:last-child { margin-bottom: 0; }
+
+        .control-title{font-size:1.4rem;color:#000000;font-weight:600;margin-bottom:15px;display:flex;align-items:center;gap:12px;padding-bottom:5px;border-bottom:2px solid var(--primary-light)}
+        .control-title i{font-size:1.6rem}
+
+        .collapsible-group .control-title {
+            cursor: pointer;
+            justify-content: space-between;
+        }
+        .collapsible-icon {
+            font-size: 1.2rem !important;
+            transition: transform 0.3s ease;
+        }
+        .collapsible-content {
+            overflow: hidden;
+            transition: max-height 0.4s ease-out, padding-top 0.4s ease-out, opacity 0.3s ease-in-out;
+            padding-top: 15px;
+        }
+        .collapsible-group:not(.expanded) .control-title {
+            margin-bottom: 0px;
+        }
+        .collapsible-group:not(.expanded) .collapsible-content {
+            max-height: 0;
+            padding-top: 0;
+            opacity: 0;
+        }
+        .collapsible-group.expanded .collapsible-content {
+            max-height: 500px;
+            opacity: 1;
+        }
+        .collapsible-group:not(.expanded) .collapsible-icon {
+            transform: rotate(-90deg); /* 折叠时箭头指向右边，更直观 */
+        }
+         .collapsible-group.expanded .collapsible-icon {
+            transform: rotate(0deg); /* 展开时箭头朝下 */
+        }
+        
+        /* --- 新增: 文件上传输入框样式 --- */
+        input[type="file"] {
+            border: 1px dashed var(--primary-color);
+            padding: 8px;
+            border-radius: 8px;
+            background: var(--primary-light);
+            cursor: pointer;
+            font-size: 0.9rem;
+        }
+        input[type="file"]::file-selector-button {
+            padding: 5px 10px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            background: #fff;
+            color: var(--primary-color);
+            font-weight: 500;
+            cursor: pointer;
+            transition: all .2s ease;
+            margin-right: 10px;
+        }
+        input[type="file"]::file-selector-button:hover {
+            background: var(--primary-color);
+            color: #fff;
+        }
+
+        .btn-group{display:flex;gap:10px;flex-wrap:wrap}
+
+        button {
+            padding: 12px 16px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            background: #fff;
+            color: #000000;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            flex-grow: 1;
+            min-width: 100px;
+        }
+        
+        button:hover {
+            background: var(--primary-light);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .shape-btn.active, button.active, button[style*="background: rgb(0, 123, 255)"]{background:var(--primary-color) !important;color:#fff !important;border-color:var(--primary-dark) !important}
+
+        .slider-container{margin-bottom:20px}
+        .slider-label{display:flex;justify-content:space-between;margin-bottom:5px;font-weight:500;color:var(--text-color);font-size:0.95rem}
+        input[type=range]{width:100%;height:10px;-webkit-appearance:none;background:var(--primary-light);border-radius:5px;outline:none}
+        input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--primary-color);cursor:pointer;box-shadow:0 0 5px rgba(0, 0, 0, 0.2)}
+        .color-options{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px}
+        .color-btn{width:36px;height:36px;border-radius:50%;cursor:pointer;transition:all .2s ease;border:3px solid transparent}
+        .color-btn:hover{transform:scale(1.15);box-shadow:0 0 5px rgba(0,0,0,0.3)}
+        .color-btn.active{border-color:var(--primary-color);transform:scale(1.15)}
+        .instructions{max-width:1200px;width:100%;margin-top:40px;background:#fff;padding:25px;border-radius:18px;line-height:1.8;box-shadow:0 2px 10px rgba(0, 0, 0, 0.05);border:1px solid var(--border-color);color:#000000}
+        .instructions h2{margin-bottom:15px;color:#000000;font-size:1.8rem;border-bottom:1px dashed #ccc;padding-bottom:10px;display:flex;align-items:center;gap:10px}
+        .instructions ul{padding-left:25px}
+        .instructions li{margin-bottom:8px;color:#000000;font-size:0.95rem}
+        .instructions strong{color:#000000}
+        .footer{margin-top:40px;padding:10px 0;text-align:center;opacity:.7;font-size:.9rem;color:var(--subtle-text-color)}
+        .footer a{color:var(--primary-color);text-decoration:none}
+        .footer a:hover{text-decoration:underline}
+        @media (max-width:1000px){.container{flex-direction:column;align-items:center;gap:20px}.canvas-wrapper{min-width:unset;width:100%;max-width:600px;height:400px}.controls-panel{width:100%;max-width:600px}}
+        @media (max-width:600px){h1{font-size:2.5rem}.canvas-wrapper{height:300px}.control-title{font-size:1.2rem}button{min-width:80px}}
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1><i class="fas fa-cube"></i> 3D几何体三视图交互展示</h1>
+        <p class="description">基于Three.js实现的交互式3D模型 - 支持多种几何体、旋转、缩放、平移和自定义外观 (第一视角投影, Z-up)</p>
+    </div>
+
+    <div class="container">
+        <div class="canvas-wrapper">
+            <div class="loading"><div class="spinner"></div></div>
+            <div id="canvas-container"></div>
+        </div>
+
+        <div class="controls-panel">
+            <div class="control-group collapsible-group">
+                <div class="control-title">
+					
+                    <div><i class="fas fa-shapes"></i><span>几何体选择</span></div>
+                    <i class="fas fa-chevron-down collapsible-icon"></i>
+                </div>
+                <div class="collapsible-content">
+                    <!-- 应用7±2法则：将几何体分为两组，每组不超过7个 -->
+                    <div class="btn-group">
+                        <button class="shape-btn active" data-shape="hexagonalPrism">六棱柱</button>
+                        <button class="shape-btn" data-shape="cylinder">圆柱</button>
+                        <button class="shape-btn" data-shape="cone">圆锥</button>
+                        <button class="shape-btn" data-shape="sphere">圆球</button>
+                        <button class="shape-btn" data-shape="triangularPyramid">三棱锥</button>
+                        <button class="shape-btn" data-shape="pentagonalPrism">五棱柱</button>
+                    </div>
+                    <div class="btn-group" style="margin-top:12px">
+                        <button class="shape-btn" data-shape="triangularPrism">三棱柱</button>
+                        <button class="shape-btn" data-shape="quadrilateralPyramid">四棱锥</button>
+                        <button class="shape-btn" data-shape="pentagonalPyramid">五棱锥</button>
+                        <button class="shape-btn" data-shape="frustum">圆台</button>
+                        <button class="shape-btn" data-shape="quadrilateralFrustum">四棱台</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 应用F型布局：将重要操作移到顶部 -->
+            <div class="control-group collapsible-group expanded">
+                <div class="control-title">
+                    <div><i class="fas fa-project-diagram"></i><span>投影控制</span></div>
+                    <i class="fas fa-chevron-down collapsible-icon"></i>
+                </div>
+                <div class="collapsible-content">
+                    <div class="btn-group">
+                        <button id="next-step-btn"><i class="fas fa-arrow-right"></i> 下一步 (投影)</button>
+                        <button id="reset-projection-btn"><i class="fas fa-undo"></i> 重置投影</button>
+                        <button id="expand-projection-btn"><i class="fas fa-expand-arrows-alt"></i> 展开视图</button>
+                    </div>
+                    <div class="btn-group" style="margin-top:12px">
+                        <button id="toggle-markers-btn"><i class="fas fa-map-marker-alt"></i> 显示投影标记</button>
+                        <button id="show-projection-process-btn"><i class="fas fa-route"></i> 投影过程演示</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="control-group collapsible-group expanded">
+                <div class="control-title">
+                    <div><i class="fas fa-upload"></i><span>自定义模型</span></div>
+                    <i class="fas fa-chevron-down collapsible-icon"></i>
+                </div>
+                <div class="collapsible-content">
+                    <input type="file" id="file-input" accept=".stl,.obj,.gltf,.glb" style="width: 100%;">
+                    <small style="color: var(--subtle-text-color); margin-top: 10px; display: block;">支持 .stl, .obj, .gltf, .glb 格式</small>
+                </div>
+            </div>
+
+            <!-- 原投影控制位置已调整到顶部 -->
+
+            <div class="control-group collapsible-group">
+                <div class="control-title">
+                    <div><i class="fas fa-sync-alt"></i><span>旋转控制</span></div>
+                    <i class="fas fa-chevron-down collapsible-icon"></i>
+                </div>
+                <div class="collapsible-content">
+                    <div class="btn-group">
+                        <button id="rotate-x-btn"><i class="fas fa-redo"></i> X轴旋转</button>
+                        <button id="rotate-y-btn"><i class="fas fa-redo"></i> Y轴旋转</button>
+                        <button id="rotate-z-btn"><i class="fas fa-redo"></i> Z轴旋转</button>
+                        <button id="reset-rotation-btn"><i class="fas fa-undo"></i> 重置旋转</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="control-group collapsible-group">
+                <div class="control-title">
+                    <div><i class="fas fa-ruler-vertical"></i><span>尺寸调整</span></div>
+                    <i class="fas fa-chevron-down collapsible-icon"></i>
+                </div>
+                <div class="collapsible-content">
+                    <div class="slider-container">
+                        <div class="slider-label"><span>几何体高度 (H):</span><span id="height-value">4.0</span></div>
+                        <input type="range" id="height-slider" min="1" max="10" step="0.5" value="4">
+                    </div>
+                    <div class="slider-container">
+                        <div class="slider-label"><span>几何体半径/边长 (R):</span><span id="radius-value">2.0</span></div>
+                        <input type="range" id="radius-slider" min="1" max="5" step="0.1" value="2">
+                    </div>
+                </div>
+            </div>
+
+            <div class="control-group collapsible-group">
+                <div class="control-title">
+                     <div><i class="fas fa-expand-alt"></i><span>视图缩放</span></div>
+                     <i class="fas fa-chevron-down collapsible-icon"></i>
+                </div>
+                <div class="collapsible-content">
+                    <div class="slider-container">
+                        <div class="slider-label"><span>模型缩放大小:</span><span id="scale-value">1.0</span></div>
+                        <input type="range" id="scale-slider" min="0.5" max="2" step="0.1" value="1">
+                    </div>
+                    <div class="btn-group">
+                        <button id="zoom-in-btn"><i class="fas fa-search-plus"></i> 视图放大</button>
+                        <button id="zoom-out-btn"><i class="fas fa-search-minus"></i> 视图缩小</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="control-group collapsible-group">
+                <div class="control-title">
+                    <div><i class="fas fa-palette"></i><span>外观设置</span></div>
+                    <i class="fas fa-chevron-down collapsible-icon"></i>
+                </div>
+                 <div class="collapsible-content">
+                    <div class="slider-container">
+                        <div class="slider-label"><span>材质光泽度:</span><span id="shininess-value">100</span></div>
+                        <input type="range" id="shininess-slider" min="0" max="200" step="10" value="100">
+                    </div>
+                    <div class="color-options">
+                        <div class="color-btn active" style="background-color: #3498db;" data-color="#3498db"></div>
+                        <div class="color-btn" style="background-color: #e74c3c;" data-color="#e74c3c"></div>
+                        <div class="color-btn" style="background-color: #2ecc71;" data-color="#2ecc71"></div>
+                        <div class="color-btn" style="background-color: #f1c40f;" data-color="#f1c40f"></div>
+                        <div class="color-btn" style="background-color: #9b59b6;" data-color="#9b59b6"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="control-group collapsible-group">
+                <div class="control-title">
+                   <div><i class="fas fa-lightbulb"></i><span>光照控制</span></div>
+                   <i class="fas fa-chevron-down collapsible-icon"></i>
+                </div>
+                 <div class="collapsible-content">
+                    <div class="btn-group">
+                        <button id="ambient-light-btn" class="active"><i class="fas fa-sun"></i> 环境光 (开)</button>
+                        <button id="directional-light-btn" class="active"><i class="fas fa-sun"></i> 平行光 (开)</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="instructions">
+        <h2><i class="fas fa-info-circle"></i> 操作指南 (第一视角投影)</h2>
+        <ul>
+            <li><strong>自定义模型</strong> - 点击"浏览"按钮可上传 .stl, .obj, .gltf, .glb 文件。</li>
+            <li><strong>鼠标左键拖动</strong> - 旋转模型</li>
+            <li><strong>鼠标滚轮</strong> - 缩放视图</li>
+            <li><strong>鼠标右键拖动 (或 Ctrl + 左键)</strong> - 平移视图</li>
+            <li>点击控制面板中的标题可以展开或折叠该部分菜单。</li>
+            <li>使用控制面板可以选择不同的几何体，调整尺寸、颜色、光泽度，并控制模型的旋转动画。</li>
+            <li>点击"下一步 (投影)"按钮可依次显示主视图(V)、俯视图(H)、左视图(W)的投影轮廓。</li>
+            <li>点击"展开视图"可以分离三个投影面 (V视图(紫色)不动, W视图(粉色)在右, H视图(绿色)在下)。</li>
+            <li>点击"显示投影标记"可以显示详细的投影点标记(a, a', a'')和投影线，帮助理解投影形成过程。</li>
+            <li>点击"投影过程演示"可以自动演示从3D点到各个投影面的完整投影过程。</li>
+            <li>投影标记说明：红色球体表示原始3D点(A,B,C,D...)，蓝色球体表示V面投影点(a'',b'',c'',d''...)，绿色球体表示H面投影点(a,b,c,d...)，紫色球体表示W面投影点(a',b',c',d'...)。虚线表示投影连接线。</li>
+        </ul>
+    </div>
+
+    <div class="footer">
+        <p>© <a href="https://www.xiyunai.cn" target="_blank">xiyunai.cn</a> 3D几何体三视图交互展示 | 使用Three.js构建 | 纯HTML/CSS/JavaScript实现</p>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/loaders/STLLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/loaders/OBJLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/loaders/DRACOLoader.js"></script>
+
+    <script>
+        /*
+         * --- 编码任务记录 ---
+         * 任务：添加自定义 3D 模型上传功能
+         * 日期：2025-10-21
+         * 需求：
+         * 1. 在控制面板中添加一个新的 UI 区域，用于文件上传。
+         * 2. 支持用户上传 .stl, .obj, .gltf, .glb 格式的 3D 模型文件。
+         * 3. 加载模型后，自动对模型进行归一化处理（调整大小和位置），使其适应当前场景。
+         * 4. 使上传的模型能够兼容现有的三视图投影系统（包括投影步骤、投影线、视图展开）。
+         * 5. 修改投影逻辑，使其能够处理由多网格（Mesh）组成的 Group 对象（来自 GLTF/OBJ），而不仅仅是单一的 Mesh。
+         * --- 任务记录结束 ---
+        */
+
+        // --- Three.js 和 事件绑定逻辑 ---
+        let scene, camera, renderer, controls, currentMesh, currentEdges, directionalLight, ambientLight, projectionLinesGroup;
+        let rotateX = false, rotateY = false, rotateZ = false;
+        let projectionStep = 0;
+        const axesSize = 15;
+        let currentShape = 'hexagonalPrism';
+        let hPlane, vPlane, wPlane;
+        let originalHPlaneState, originalWPlaneState, originalVPlaneState;
+        let axesHelper;
+        let projectionPlaneLabels = [];
+        const colors = { blue: 0x3498db, red: 0xe74c3c, green: 0x2ecc71, yellow: 0xf1c40f, purple: 0x9b59b6 };
+
+        let isUnfolding = false, unfoldProgress = 0;
+        const unfoldSpeed = 0.02;
+
+        // --- 新增：投影标记相关变量 ---
+        let projectionMarkers = {
+            points: [],      // 存储投影点标记
+            lines: [],       // 存储投影线标记
+            labels: []       // 存储投影面标签
+        };
+        let showProjectionDetails = false; // 控制是否显示详细投影标记
+
+        // --- 目标位置和旋转 (常量) --- (从 g1020.html 移植)
+        const planeSize = 10;
+        
+        // W(左视图, 紫色, 标签"V") 保持不动 (作为锚点)
+        const wTargetPos = new THREE.Vector3(planeSize / 2, planeSize / 2, 0); // (5, 5, 0)
+        const wTargetRot = new THREE.Euler(0, 0, 0); 
+        
+        // V(主视图, 粉色, 标签"W") 移动到W面右方
+        const vTargetPos = new THREE.Vector3(planeSize / 2 + planeSize, planeSize / 2, 0); // (15, 5, 0)
+        const vTargetRot = new THREE.Euler(0, 0, 0); 
+
+        // H(俯视图, 绿色, 标签"H") 移动到锚点(W面)下方
+        const hTargetPos = new THREE.Vector3(planeSize / 2, -planeSize / 2, 0); // (5, -5, 0)
+        
+        // H面的目标Z旋转恢复为0 (将在 animate 中动态设置)
+        const hTargetRot = new THREE.Euler(0, 0, 0); 
+
+
+        // --- 新增: 3D 模型加载器实例 ---
+        const stlLoader = new THREE.STLLoader();
+        const objLoader = new THREE.OBJLoader();
+        const gltfLoader = new THREE.GLTFLoader();
+        const dracoLoader = new THREE.DRACOLoader();
+        // 设置 DRACOLoader 的解码器路径
+        dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/libs/draco/gltf/');
+        gltfLoader.setDRACOLoader(dracoLoader);
+        const loadingManager = document.querySelector('.loading');
+
+
+        /* --- 辅助函数 - 创建文本精灵 --- */
+        function makeTextSprite(message, color, scale = 1.5) {
+            const canvas = document.createElement('canvas');
+            canvas.alt = message; // 添加标识符
+            const context = canvas.getContext('2d');
+            const fontsize = 48;
+            
+            // 使用更优美的字体组合
+            context.font = "600 " + fontsize + "px 'Segoe UI', 'Helvetica Neue', Arial, sans-serif";
+            
+            const metrics = context.measureText(message);
+            const textWidth = metrics.width;
+            
+            canvas.width = textWidth + 16;
+            canvas.height = fontsize + 16;
+            
+            // 重新设置字体（canvas大小改变后需要重设）
+            context.font = "600 " + fontsize + "px 'Segoe UI', 'Helvetica Neue', Arial, sans-serif";
+            
+            // 添加文字阴影效果
+            context.shadowColor = 'rgba(0, 0, 0, 0.3)';
+            context.shadowBlur = 4;
+            context.shadowOffsetX = 2;
+            context.shadowOffsetY = 2;
+            
+            // 添加文字描边 - 改为白色描边以配合黑色文字
+            context.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+            context.lineWidth = 3;
+            
+            context.textAlign = 'center';
+            context.textBaseline = 'middle';
+            
+            // 先绘制描边，再绘制填充
+            context.strokeText(message, canvas.width / 2, canvas.height / 2);
+            context.fillStyle = color;
+            context.fillText(message, canvas.width / 2, canvas.height / 2);
+
+            const texture = new THREE.Texture(canvas);
+            texture.needsUpdate = true;
+
+            const spriteMaterial = new THREE.SpriteMaterial({ map: texture });
+            const sprite = new THREE.Sprite(spriteMaterial);
+            
+            const aspect = canvas.width / canvas.height;
+            sprite.scale.set(scale * aspect, scale, 1);
+
+            return sprite;
+        }
+
+        // --- 新增：投影标记功能函数 ---
+        
+        // 创建投影点标记 (a, a', a'')
+        function createProjectionPointMarker(position, label, color = 0xff0000, size = 0.2) {
+            // 创建球体作为点标记
+            const geometry = new THREE.SphereGeometry(size, 16, 16);
+            const material = new THREE.MeshBasicMaterial({ color: color });
+            const sphere = new THREE.Mesh(geometry, material);
+            sphere.position.copy(position);
+            
+            // 创建文字标签
+            const textSprite = makeTextSprite(label, "#000000", 1.0);
+            textSprite.position.copy(position);
+            textSprite.position.y += size + 0.5;
+            
+            const marker = {
+                point: sphere,
+                label: textSprite,
+                visible: true
+            };
+            
+            scene.add(sphere);
+            scene.add(textSprite);
+            
+            return marker;
+        }
+
+        // 创建投影线标记 (从3D点到投影面的连线)
+        function createProjectionLineMarker(startPoint, endPoint, color = 0xff0000, dashed = true) {
+            const material = dashed ?
+                new THREE.LineDashedMaterial({
+                    color: color,
+                    dashSize: 0.3,
+                    gapSize: 0.1,
+                    linewidth: 2
+                }) :
+                new THREE.LineBasicMaterial({ color: color, linewidth: 2 });
+            
+            const geometry = new THREE.BufferGeometry().setFromPoints([startPoint, endPoint]);
+            const line = new THREE.Line(geometry, material);
+            
+            if (dashed) {
+                line.computeLineDistances();
+            }
+            
+            scene.add(line);
+            return line;
+        }
+
+        // 创建投影面说明标记
+        function createProjectionPlaneLabel(plane, label, position) {
+            const textSprite = makeTextSprite(label, "#000000", 1.5);
+            textSprite.position.copy(position);
+            plane.add(textSprite);
+            return textSprite;
+        }
+
+        // 清除所有投影标记
+        function clearProjectionMarkers() {
+            // 清除点标记
+            projectionMarkers.points.forEach(marker => {
+                scene.remove(marker.point);
+                scene.remove(marker.label);
+            });
+            
+            // 清除线标记
+            projectionMarkers.lines.forEach(line => {
+                scene.remove(line);
+            });
+            
+            // 清除标签标记
+            projectionMarkers.labels.forEach(label => {
+                scene.remove(label);
+            });
+            
+            projectionMarkers.points = [];
+            projectionMarkers.lines = [];
+            projectionMarkers.labels = [];
+        }
+
+        // 获取几何体的关键顶点
+        function getKeyVertices(mesh) {
+            const vertices = [];
+            
+            if (!mesh) return vertices;
+            
+            // 获取几何体的实际顶点，而不是边界框角点
+            const geometry = mesh.geometry;
+            if (!geometry || !geometry.attributes.position) return vertices;
+            
+            const positions = geometry.attributes.position;
+            const uniqueVertices = new Set();
+            const matrix = new THREE.Matrix4();
+            matrix.compose(mesh.position, new THREE.Quaternion(0,0,0,1), mesh.scale);
+            
+            for (let i = 0; i < positions.count; i++) {
+                const vertex = new THREE.Vector3();
+                vertex.fromBufferAttribute(positions, i);
+                vertex.applyMatrix4(matrix);
+                
+                // 去重，只保留唯一顶点
+                const key = `${vertex.x.toFixed(3)},${vertex.y.toFixed(3)},${vertex.z.toFixed(3)}`;
+                if (!uniqueVertices.has(key)) {
+                    uniqueVertices.add(key);
+                    vertices.push(vertex);
+                }
+            }
+            
+            // 如果顶点太多，只选择前8个重要的
+            if (vertices.length > 8) {
+                return vertices.slice(0, 8);
+            }
+            
+            return vertices;
+        }
+
+        // 显示详细的投影过程
+        function showProjectionProcess() {
+            if (!currentMesh || !showProjectionDetails) return;
+            
+            clearProjectionMarkers();
+            
+            const vertices = getKeyVertices(currentMesh);
+            
+            // 用于检测重影点的映射
+            const wProjectionMap = new Map(); // 位置字符串 -> 顶点索引数组
+            const hProjectionMap = new Map(); // 位置字符串 -> 顶点索引数组
+            const vProjectionMap = new Map(); // 位置字符串 -> 顶点索引数组
+            
+            // 首先收集所有投影点，检测重影
+            vertices.forEach((vertex, index) => {
+                // W面投影位置
+                if (projectionStep >= 1) {
+                    const wProjected = vertex.clone();
+                    wProjected.x = 0.01;
+                    const wKey = `${wProjected.y.toFixed(3)},${wProjected.z.toFixed(3)}`;
+                    if (!wProjectionMap.has(wKey)) {
+                        wProjectionMap.set(wKey, []);
+                    }
+                    wProjectionMap.get(wKey).push(index);
+                }
+                
+                // H面投影位置
+                if (projectionStep >= 2) {
+                    const hProjected = vertex.clone();
+                    hProjected.y = 0.01;
+                    const hKey = `${hProjected.x.toFixed(3)},${hProjected.z.toFixed(3)}`;
+                    if (!hProjectionMap.has(hKey)) {
+                        hProjectionMap.set(hKey, []);
+                    }
+                    hProjectionMap.get(hKey).push(index);
+                }
+                
+                // V面投影位置
+                if (projectionStep >= 3) {
+                    const vProjected = vertex.clone();
+                    vProjected.z = 0.01;
+                    const vKey = `${vProjected.x.toFixed(3)},${vProjected.y.toFixed(3)}`;
+                    if (!vProjectionMap.has(vKey)) {
+                        vProjectionMap.set(vKey, []);
+                    }
+                    vProjectionMap.get(vKey).push(index);
+                }
+            });
+            
+            // 创建已处理的投影点集合，避免重复创建标记
+            const processedWProjections = new Set();
+            const processedHProjections = new Set();
+            const processedVProjections = new Set();
+            
+            // 然后创建投影点标记，使用组合标记处理重影点
+            vertices.forEach((vertex, index) => {
+                const label = String.fromCharCode(65 + index); // A, B, C, D, ...
+                
+                // 原始3D点
+                const originalMarker = createProjectionPointMarker(vertex, label, 0xff0000, 0.15);
+                projectionMarkers.points.push(originalMarker);
+                
+                // W面投影 (X=0) - 使用小写字母 + '
+                if (projectionStep >= 1) {
+                    const wProjected = vertex.clone();
+                    wProjected.x = 0.01;
+                    const wKey = `${wProjected.y.toFixed(3)},${wProjected.z.toFixed(3)}`;
+                    
+                    // 只处理未创建标记的投影点
+                    if (!processedWProjections.has(wKey)) {
+                        processedWProjections.add(wKey);
+                        const wIndices = wProjectionMap.get(wKey);
+                        
+                        // 创建组合标记
+                        let wLabel = '';
+                        if (wIndices && wIndices.length > 0) {
+                            const labels = wIndices.map(i => {
+                                const l = String.fromCharCode(65 + i).toLowerCase();
+                                return l === 'e' ? 'a\'' : l + '\'';
+                            });
+                            
+                            if (labels.length === 1) {
+                                wLabel = labels[0];
+                            } else {
+                                // 使用 a(b) 格式组合标记
+                                wLabel = labels[0] + '(' + labels.slice(1).join('') + ')';
+                            }
+                        }
+                        
+                        const wMarker = createProjectionPointMarker(wProjected, wLabel, 0xff00ff, 0.15);
+                        projectionMarkers.points.push(wMarker);
+                    }
+                    
+                    // 投影线
+                    const wLine = createProjectionLineMarker(vertex, wProjected, 0xff00ff, true);
+                    projectionMarkers.lines.push(wLine);
+                }
+                
+                // H面投影 (Y=0) - 使用小写字母
+                if (projectionStep >= 2) {
+                    const hProjected = vertex.clone();
+                    hProjected.y = 0.01;
+                    const hKey = `${hProjected.x.toFixed(3)},${hProjected.z.toFixed(3)}`;
+                    
+                    // 只处理未创建标记的投影点
+                    if (!processedHProjections.has(hKey)) {
+                        processedHProjections.add(hKey);
+                        const hIndices = hProjectionMap.get(hKey);
+                        
+                        // 创建组合标记
+                        let hLabel = '';
+                        if (hIndices && hIndices.length > 0) {
+                            const labels = hIndices.map(i => {
+                                const l = String.fromCharCode(65 + i).toLowerCase();
+                                return l === 'e' ? 'a' : l;
+                            });
+                            
+                            if (labels.length === 1) {
+                                hLabel = labels[0];
+                            } else {
+                                // 使用 a(b) 格式组合标记
+                                hLabel = labels[0] + '(' + labels.slice(1).join('') + ')';
+                            }
+                        }
+                        
+                        const hMarker = createProjectionPointMarker(hProjected, hLabel, 0x00ff00, 0.15);
+                        projectionMarkers.points.push(hMarker);
+                    }
+                    
+                    // 投影线
+                    const hLine = createProjectionLineMarker(vertex, hProjected, 0x00ff00, true);
+                    projectionMarkers.lines.push(hLine);
+                }
+                
+                // V面投影 (Z=0) - 使用小写字母 + ''
+                if (projectionStep >= 3) {
+                    const vProjected = vertex.clone();
+                    vProjected.z = 0.01;
+                    const vKey = `${vProjected.x.toFixed(3)},${vProjected.y.toFixed(3)}`;
+                    
+                    // 只处理未创建标记的投影点
+                    if (!processedVProjections.has(vKey)) {
+                        processedVProjections.add(vKey);
+                        const vIndices = vProjectionMap.get(vKey);
+                        
+                        // 创建组合标记
+                        let vLabel = '';
+                        if (vIndices && vIndices.length > 0) {
+                            const labels = vIndices.map(i => {
+                                const l = String.fromCharCode(65 + i).toLowerCase();
+                                return l === 'e' ? 'a\'\'' : l + '\'\'';
+                            });
+                            
+                            if (labels.length === 1) {
+                                vLabel = labels[0];
+                            } else {
+                                // 使用 a(b) 格式组合标记
+                                vLabel = labels[0] + '(' + labels.slice(1).join('') + ')';
+                            }
+                        }
+                        
+                        const vMarker = createProjectionPointMarker(vProjected, vLabel, 0x0000ff, 0.15);
+                        projectionMarkers.points.push(vMarker);
+                    }
+                    
+                    // 投影线
+                    const vLine = createProjectionLineMarker(vertex, vProjected, 0x0000ff, true);
+                    projectionMarkers.lines.push(vLine);
+                }
+            });
+        }
+
+        // init() (相机位置 15, 15, 15, 坐标轴在原点)
+        function init(){scene=new THREE.Scene,scene.background=new THREE.Color(0xf8f9fa);
+            camera=new THREE.PerspectiveCamera(75,1,.1,1e3);
+
+            // --- 相机位置 (X=15, Y=15, Z=15) ---
+            camera.position.set(15, 15, 15);
+
+            camera.lookAt(5,5,5),renderer=new THREE.WebGLRenderer({antialias:!0});const e=document.querySelector(".canvas-wrapper");renderer.setSize(e.clientWidth,e.clientHeight),renderer.setPixelRatio(window.devicePixelRatio),document.getElementById("canvas-container").appendChild(renderer.domElement);
+            controls=new THREE.OrbitControls(camera,renderer.domElement);
+            controls.target.set(5,5,5);
+            controls.enableDamping=!0;
+            controls.dampingFactor=.05;
+            ambientLight=new THREE.AmbientLight(0x666666);
+            scene.add(ambientLight);
+            directionalLight=new THREE.DirectionalLight(0xffffff,0.8);
+            directionalLight.position.set(1,1,1);
+            scene.add(directionalLight);
+            const t=new THREE.DirectionalLight(0xffffff,0.5);
+            t.position.set(-1,-1,-1);
+            scene.add(t);
+            axesHelper=new THREE.AxesHelper(axesSize);
+            scene.add(axesHelper);
+
+            // --- 坐标轴在 (0,0,0) ---
+
+            projectionLinesGroup=new THREE.Group();
+            scene.add(projectionLinesGroup);
+            createProjectionPlanes();
+            createShape(currentShape);
+            loadFontAndAddLabels(); // 标签现在相对于(0,0,0)的轴线
+
+            window.addEventListener('resize', onWindowResize);
+            onWindowResize(); // 确保初始尺寸正确
+
+            // 修改: 初始 loading 状态在 init 完成后移除
+            loadingManager.classList.remove('show');
+
+            animate();
+        }
+
+        /* --- createProjectionPlanes 恢复 V 到 Z=0, W 到 X=0 --- */
+        function createProjectionPlanes(){
+            const e=10,t=.25;
+            // H(俯视图, 绿色, Y=0) - 使用主题辅助色
+            hPlane=new THREE.Mesh(new THREE.PlaneGeometry(e,e),new THREE.MeshBasicMaterial({color:0x34a853,side:THREE.DoubleSide,transparent:!0,opacity:t})),hPlane.rotation.x=-Math.PI/2,hPlane.position.set(e/2,0,e/2),scene.add(hPlane);
+
+            // V 面 (主视图, 蓝色) - 使用主题主色
+            vPlane=new THREE.Mesh(new THREE.PlaneGeometry(e,e),new THREE.MeshBasicMaterial({color:0x1a73e8, side:THREE.DoubleSide,transparent:!0,opacity:t}));
+            // 默认 rotation = 0, 朝向 +Z
+            vPlane.position.set(e/2, e/2, 0); // Z=0
+            scene.add(vPlane);
+
+            // W 面 (左视图, 深蓝色) - 使用主题深色
+            wPlane=new THREE.Mesh(new THREE.PlaneGeometry(e,e),new THREE.MeshBasicMaterial({color:0x0d47a1, side:THREE.DoubleSide,transparent:!0,opacity:t}));
+            wPlane.rotation.y = Math.PI / 2; // 朝向 -X
+            wPlane.position.set(0, e / 2, e / 2); // X=0
+            scene.add(wPlane);
+
+            // 保存初始状态
+            originalHPlaneState={rotation:hPlane.rotation.clone(),position:hPlane.position.clone()};
+            originalWPlaneState={rotation:wPlane.rotation.clone(),position:wPlane.position.clone()}; // W 在 X=0
+            originalVPlaneState={rotation:vPlane.rotation.clone(),position:vPlane.position.clone()}; // V 在 Z=0
+        }
+
+        /* --- 新增: 处置 (dispose) 辅助函数 --- */
+        function disposeModel(model) {
+            if (!model) return;
+            model.traverse(child => {
+                if (child.isMesh) {
+                    child.geometry?.dispose();
+                    if (child.material) {
+                        if (Array.isArray(child.material)) {
+                            child.material.forEach(mat => mat.dispose());
+                        } else {
+                            child.material.dispose();
+                        }
+                    }
+                }
+            });
+            scene.remove(model);
+        }
+
+        /* --- 新增: 归一化加载的模型 --- */
+        function normalizeLoadedModel(object) {
+            let model;
+            // 1. 确保它是一个 Object3D (Mesh 或 Group)
+            if (object.isBufferGeometry) { // 来自 STL
+                const material = new THREE.MeshPhongMaterial({
+                    color: document.querySelector(".color-btn.active").getAttribute("data-color"),
+                    shininess: parseInt(document.getElementById("shininess-slider").value),
+                    side: THREE.DoubleSide // STL 可能需要双面
+                });
+                model = new THREE.Mesh(object, material);
+            } else { // 来自 GLTF/OBJ (通常是 Group 或 Scene)
+                model = object;
+                // 确保 GLTF/OBJ 模型中的所有网格都使用 Phong 材质以响应光照和设置
+                model.traverse(child => {
+                    if (child.isMesh) {
+                         child.material = new THREE.MeshPhongMaterial({
+                            color: document.querySelector(".color-btn.active").getAttribute("data-color"),
+                            shininess: parseInt(document.getElementById("shininess-slider").value)
+                        });
+                    }
+                });
+            }
+
+            // 2. 归一化缩放和位置
+            const box = new THREE.Box3().setFromObject(model);
+            const size = new THREE.Vector3();
+            box.getSize(size);
+            const center = new THREE.Vector3();
+            box.getCenter(center);
+
+            const maxDim = Math.max(size.x, size.y, size.z);
+            if (maxDim === 0 || !isFinite(maxDim)) return model; // 避免除零或NaN
+
+            const scaleFactor = 8 / maxDim; // 目标最大尺寸为 8 个单位
+            
+            model.scale.set(scaleFactor, scaleFactor, scaleFactor);
+            
+            // 重新计算缩放后的边界盒和中心
+            const newBox = new THREE.Box3().setFromObject(model);
+            const newCenter = new THREE.Vector3();
+            newBox.getCenter(newCenter);
+
+            // 将模型平移，使其新的中心位于 (5, 5, 5)
+            model.position.sub(newCenter).add(new THREE.Vector3(5, 5, 5));
+            
+            return model;
+        }
+
+        /* --- 新增: 替换当前模型 --- */
+        function replaceCurrentModel(loadedObject) {
+            // 1. 移除并处置旧模型
+            disposeModel(currentMesh);
+
+            // 2. 归一化并添加新模型
+            const newModel = normalizeLoadedModel(loadedObject);
+            currentMesh = newModel; // currentMesh 现在可能是 Mesh 或 Group
+            scene.add(currentMesh);
+            
+            // 3. 更新状态
+            currentShape = 'custom'; // 将形状类型设置为 'custom'
+            document.querySelectorAll(".shape-btn").forEach(e => e.classList.remove("active"));
+            
+            // 4. 重置缩放滑块
+            document.getElementById("scale-slider").value = 1;
+            document.getElementById("scale-value").textContent = "1.0";
+            
+            // 5. 重置投影
+            resetProjection();
+        }
+
+        function createShape(e){
+            // 移除旧模型
+            disposeModel(currentMesh);
+
+            // 清空文件上传输入框
+            document.getElementById('file-input').value = null;
+
+            const t=parseFloat(document.getElementById("height-slider").value),i=parseFloat(document.getElementById("radius-slider").value),o=document.querySelector(".color-btn.active").getAttribute("data-color"),n=parseInt(document.getElementById("shininess-slider").value);let r;switch(e){case"hexagonalPrism":r=new THREE.CylinderGeometry(i,i,t,6);break;case"cylinder":r=new THREE.CylinderGeometry(i,i,t,64);break;case"triangularPyramid":r=new THREE.ConeGeometry(i,t,3,1,!1,Math.PI/2);break;case"pentagonalPrism":r=new THREE.CylinderGeometry(i,i,t,5);break;case"cone":r=new THREE.ConeGeometry(i,t,64);break;case"triangularPrism":{const e=new THREE.Shape;e.moveTo(0,i),e.lineTo(i*Math.sin(2*Math.PI/3),i*Math.cos(2*Math.PI/3)),e.lineTo(i*Math.sin(4*Math.PI/3),i*Math.cos(4*Math.PI/3)),e.lineTo(0,i),r=new THREE.ExtrudeGeometry(e,{depth:t,bevelEnabled:!1}),r.rotateX(Math.PI/2),r.translate(0,0,-t/2);break}case"quadrilateralPyramid":r=new THREE.ConeGeometry(i,t,4,1,!1,Math.PI/4);break;case"pentagonalPyramid":r=new THREE.ConeGeometry(i,t,5,1,!1,Math.PI/2);break;case"frustum":r=new THREE.CylinderGeometry(.5*i,i,t,64);break;case"quadrilateralFrustum":{const e=new THREE.Shape;e.moveTo(-i,-i),e.lineTo(i,-i),e.lineTo(i,i),e.lineTo(-i,i),e.lineTo(-i,-i),r=new THREE.ExtrudeGeometry(e,{depth:t,bevelEnabled:!1}),r.rotateX(Math.PI/2),r.translate(0,0,-t/2);break}case"sphere":r=new THREE.SphereGeometry(i,32,32)}const s=new THREE.MeshPhongMaterial({color:o,shininess:n});
+            
+            currentMesh=new THREE.Mesh(r,s); // currentMesh 是一个 Mesh
+            
+            currentMesh.position.set(5,5,5);const a="frustum"===e?.5*i:i;if(currentMesh.userData={radius:i,height:t,shapeType:e,topRadius:a},scene.add(currentMesh),!["cylinder","cone","frustum","sphere"].includes(e)){const e=new THREE.EdgesGeometry(r);currentEdges=new THREE.LineSegments(e,new THREE.LineBasicMaterial({color:0,linewidth:2})),currentMesh.add(currentEdges)}else currentEdges=null;
+            
+            // 重置缩放滑块
+            document.getElementById("scale-slider").value = 1; 
+            document.getElementById("scale-value").textContent = "1.0";
+            
+            resetProjection()
+        }
+
+        function loadFontAndAddLabels(){
+            
+            // --- 投影面标签 (使用 Sprite) ---
+            // vPlane (蓝色, Z=0, 主视图)
+            const labelV = makeTextSprite("W", "#000000", 1.2);
+            labelV.position.set(4, 4, 0.1);
+            vPlane.add(labelV);
+            projectionPlaneLabels.push(labelV);
+
+            // wPlane (深蓝色, X=0, 左视图)
+            const labelW = makeTextSprite("V", "#000000", 1.2);
+            labelW.position.set(4, 4, 0.1);
+            wPlane.add(labelW);
+            projectionPlaneLabels.push(labelW);
+
+            // hPlane (绿色, Y=0, 俯视图)
+            const labelH = makeTextSprite("H", "#000000", 1.2);
+            labelH.position.set(4, 4, 0.1);
+            hPlane.add(labelH);
+            projectionPlaneLabels.push(labelH);
+
+
+            // --- 坐标轴标签 (使用 Sprite) ---
+            const labelY = makeTextSprite("Y", "#000000", 1.5);
+            labelY.position.set(axesSize + 1, 0, 0); // 放在 +X 轴末端
+            
+            const labelZ = makeTextSprite("Z", "#000000", 1.5);
+            labelZ.position.set(0, axesSize + 1, 0); // 放在 +Y 轴末端
+
+            const labelX = makeTextSprite("X", "#000000", 1.5);
+            labelX.position.set(0, 0, axesSize + 1); // 放在 +Z 轴末端
+
+            axesHelper.add(labelX, labelY, labelZ);
+        }
+
+        // 更新 clearProjectionsFromObject 以正确处理 Sprite
+        function clearProjectionsFromObject(e){
+            if(!e)return;
+            for(let t=e.children.length-1;t>=0;t--){
+                const i=e.children[t];
+                // 只移除线段 (投影)
+                if(i.isLine) {
+                    i.geometry.dispose();
+                    i.material.dispose();
+                    e.remove(i);
+                }
+                // 不移除 Sprite (V, W, H 标签)
+            }
+        }
+
+        function clearAuxiliaryLines(){if(!projectionLinesGroup)return;for(;projectionLinesGroup.children.length>0;){const e=projectionLinesGroup.children[0];e.geometry.dispose(),e.material.dispose(),projectionLinesGroup.remove(e)}}
+
+        /* --- createProjection 适配 V@Z=0, W@X=0 --- */
+        function createProjection(){
+            // 清除旧的投影线
+            clearProjectionsFromObject(hPlane);
+            clearProjectionsFromObject(vPlane); 
+            clearProjectionsFromObject(wPlane); 
+            clearAuxiliaryLines();
+
+            // 标签(Sprite)保持不动
+
+            /* --- 修改: 投影辅助函数，用于处理 Mesh 和 Group --- */
+            const projectMeshEdges = (mesh, targetPlane, axis, material) => {
+                const geometry = mesh.geometry;
+                if (!geometry) return;
+                
+                // 使用 EdgesGeometry 获取轮廓
+                const edges = new THREE.EdgesGeometry(geometry, 1); // 1度角阈值
+                const positions = edges.getAttribute("position");
+                if (!positions) return;
+                
+                // --- MODIFICATION: 创建一个只包含位置和缩放，不含旋转的矩阵 ---
+                const matrix = new THREE.Matrix4();
+                // 使用 Identity Quaternion (0,0,0,1) 来忽略旋转
+                matrix.compose(mesh.position, new THREE.Quaternion(0,0,0,1), mesh.scale);
+                // --- END MODIFICATION ---
+                
+                const targetPoints = [];
+                const t_vec = new THREE.Vector3();
+
+                for(let i=0; i < positions.count; i++){
+                    t_vec.fromBufferAttribute(positions, i);
+                    // mesh.localToWorld(t_vec); // 转换为世界坐标 (旧方法，会包含旋转)
+                    t_vec.applyMatrix4(matrix); // (新方法) 转换为世界坐标，但忽略旋转
+                    t_vec[axis] = 0.01; // 压平到投影面
+                    targetPoints.push(t_vec.clone());
+                }
+
+                targetPlane.updateMatrixWorld();
+                const invMatrix = targetPlane.matrixWorld.clone().invert();
+                const projectedPoints = targetPoints.map(p => p.applyMatrix4(invMatrix));
+                
+                const lineGeom = new THREE.BufferGeometry().setFromPoints(projectedPoints);
+                const lineSegs = new THREE.LineSegments(lineGeom, material);
+                targetPlane.add(lineSegs);
+                
+                edges.dispose(); // 释放临时几何体
+            };
+            /* --- 修改结束 --- */
+
+
+            const projectStandard = (isCurves) => { 
+                if (isCurves) {
+                    // ... (处理曲线几何体的逻辑 - 不变, 此逻辑已忽略旋转) ...
+                    const{radius:e,height:t,topRadius:i,shapeType:o}=currentMesh.userData,n=currentMesh.position,r=new THREE.LineBasicMaterial({color:3355391,linewidth:2}),s=64,a=(e,t,i,o)=>{const n=[];for(let r=0;r<=s;r++){const a=(r/s)*Math.PI*2,c=new THREE.Vector3;"xy"===i&&c.set(t.x+e*Math.cos(a),t.y+e*Math.sin(a),.01),"xz"===i&&c.set(t.x+e*Math.cos(a),.01,t.z+e*Math.sin(a)),"yz"===i&&c.set(.01,t.y+e*Math.cos(a),t.z+e*Math.sin(a)),n.push(c)}o.updateMatrixWorld();const c=o.matrixWorld.clone().invert(),d=n.map(e=>e.applyMatrix4(c)),l=new THREE.BufferGeometry().setFromPoints(d);o.add(new THREE.Line(l,r))},c=(e,t)=>{t.updateMatrixWorld();const i=t.matrixWorld.clone().invert(),o=e.map(e=>e.clone().applyMatrix4(i)),n=new THREE.BufferGeometry().setFromPoints(o);t.add(new THREE.Line(n,r))};
+                    if(projectionStep>=2){ 
+                       "sphere"===o||"cylinder"===o||"cone"===o?a(e,new THREE.Vector3(n.x,.01,n.z),"xz",hPlane):"frustum"===o&&(a(e,new THREE.Vector3(n.x,.01,n.z),"xz",hPlane),a(i,new THREE.Vector3(n.x,.01,n.z),"xz",hPlane))
+                    }
+                    if(projectionStep>=3){ 
+                       let s=[];
+                       switch(o){
+                           case"sphere":a(e,new THREE.Vector3(n.x,n.y,.01),"xy",vPlane);break;
+                           case"cylinder":s=[new THREE.Vector3(n.x-e,n.y-t/2,.01),new THREE.Vector3(n.x+e,n.y-t/2,.01),new THREE.Vector3(n.x+e,n.y+t/2,.01),new THREE.Vector3(n.x-e,n.y+t/2,.01),new THREE.Vector3(n.x-e,n.y-t/2,.01)];break;
+                           case"cone":s=[new THREE.Vector3(n.x-e,n.y-t/2,.01),new THREE.Vector3(n.x+e,n.y-t/2,.01),new THREE.Vector3(n.x,n.y+t/2,.01),new THREE.Vector3(n.x-e,n.y-t/2,.01)];break;
+                           case"frustum":s=[new THREE.Vector3(n.x-e,n.y-t/2,.01),new THREE.Vector3(n.x+e,n.y-t/2,.01),new THREE.Vector3(n.x+i,n.y+t/2,.01),new THREE.Vector3(n.x-i,n.y+t/2,.01),new THREE.Vector3(n.x-e,n.y-t/2,.01)]
+                       }
+                       s.length>0&&c(s,vPlane);
+                    }
+                } else {
+                    // --- 修改: 使用新的 projectMeshEdges 辅助函数 ---
+                    const e=new THREE.LineBasicMaterial({color:3355391,linewidth:2});
+                    
+                    if (projectionStep >= 2) { // H 面 (Y=0)
+                        if (currentMesh.isMesh) {
+                            projectMeshEdges(currentMesh, hPlane, "y", e);
+                        } else {
+                            currentMesh.traverse(child => {
+                                if (child.isMesh) projectMeshEdges(child, hPlane, "y", e);
+                            });
+                        }
+                    }
+                    if (projectionStep >= 3) { // V 面 (Z=0, Pink, Label "W")
+                        if (currentMesh.isMesh) {
+                            projectMeshEdges(currentMesh, vPlane, "z", e);
+                        } else {
+                            currentMesh.traverse(child => {
+                                if (child.isMesh) projectMeshEdges(child, vPlane, "z", e);
+                            });
+                        }
+                    }
+                    // --- 修改结束 ---
+                }
+            };
+            const projectWPlane = (isCurves) => { 
+                 if (projectionStep < 1) return; 
+                 const r = new THREE.LineBasicMaterial({ color: 3355391, linewidth: 2 });
+
+                 if (isCurves) {
+                     // ... (处理曲线几何体的逻辑 - 不变, 此逻辑已忽略旋转) ...
+                     wPlane.updateMatrixWorld();
+                     const invMatrixW = wPlane.matrixWorld.clone().invert();
+                     const { radius: e, height: t, topRadius: i, shapeType: o } = currentMesh.userData;
+                     const n = currentMesh.position;
+                     const s = 64;
+                     let points = [];
+                     switch(o){ 
+                         case "sphere":
+                             const w_sphere_points = [];
+                             for (let r = 0; r <= s; r++) { const a = (r / s) * Math.PI * 2; w_sphere_points.push(new THREE.Vector3(0.01, n.y + e * Math.cos(a), n.z + e * Math.sin(a))); }
+                             points = w_sphere_points.map(p => p.applyMatrix4(invMatrixW));
+                             break;
+                         case "cylinder": points = [new THREE.Vector3(0.01, n.y - t / 2, n.z - e), new THREE.Vector3(0.01, n.y + t / 2, n.z - e), new THREE.Vector3(0.01, n.y + t / 2, n.z + e), new THREE.Vector3(0.01, n.y - t / 2, n.z + e), new THREE.Vector3(0.01, n.y - t / 2, n.z - e)].map(p => p.applyMatrix4(invMatrixW)); break;
+                         case "cone": points = [new THREE.Vector3(0.01, n.y - t / 2, n.z - e), new THREE.Vector3(0.01, n.y + t / 2, n.z), new THREE.Vector3(0.01, n.y - t / 2, n.z + e), new THREE.Vector3(0.01, n.y - t / 2, n.z - e)].map(p => p.applyMatrix4(invMatrixW)); break;
+                         case "frustum": points = [new THREE.Vector3(0.01, n.y - t / 2, n.z - e), new THREE.Vector3(0.01, n.y + t / 2, n.z - i), new THREE.Vector3(0.01, n.y + t / 2, n.z + i), new THREE.Vector3(0.01, n.y - t / 2, n.z + e), new THREE.Vector3(0.01, n.y - t / 2, n.z - e)].map(p => p.applyMatrix4(invMatrixW)); break;
+                     }
+                     if(points.length>0){ const geom = new THREE.BufferGeometry().setFromPoints(points); wPlane.add(new THREE.Line(geom, r)); }
+                 } else {
+                    // --- 修改: 使用新的 projectMeshEdges 辅助函数 ---
+                    // W 面 (X=0, Purple, Label "V")
+                    if (currentMesh.isMesh) {
+                        projectMeshEdges(currentMesh, wPlane, "x", r);
+                    } else {
+                        currentMesh.traverse(child => {
+                            if (child.isMesh) projectMeshEdges(child, wPlane, "x", r);
+                        });
+                    }
+                    // --- 修改结束 ---
+                 }
+            };
+            const projectAuxiliaryLines = (isCurves) => {
+                if (projectionStep <= 0 || !currentMesh) return;
+                const e=new THREE.LineBasicMaterial({color:10066329,transparent:!0,opacity:.7});
+                let i = []; // 存储世界坐标顶点
+                if (isCurves) {
+                     // ... (处理曲线几何体的逻辑 - 不变, 此逻辑已忽略旋转) ...
+                     const{radius:o,height:n,topRadius:r,shapeType:s}=currentMesh.userData,a=currentMesh.position;if("cone"===s){const e=a.y+n/2,t=a.y-n/2;i.push(new THREE.Vector3(a.x,e,a.z)),i.push(new THREE.Vector3(a.x,t,a.z)),i.push(new THREE.Vector3(a.x+o,t,a.z)),i.push(new THREE.Vector3(a.x-o,t,a.z)),i.push(new THREE.Vector3(a.x,t,a.z+o)),i.push(new THREE.Vector3(a.x,t,a.z-o))}else if("cylinder"===s||"frustum"===s){const e="frustum"===s?r:o,t=a.y+n/2,c=a.y-n/2;i.push(new THREE.Vector3(a.x,t,a.z)),i.push(new THREE.Vector3(a.x,c,a.z)),i.push(new THREE.Vector3(a.x+e,t,a.z)),i.push(new THREE.Vector3(a.x-e,t,a.z)),i.push(new THREE.Vector3(a.x,t,a.z+e)),i.push(new THREE.Vector3(a.x,t,a.z-e)),i.push(new THREE.Vector3(a.x+o,c,a.z)),i.push(new THREE.Vector3(a.x-o,c,a.z)),i.push(new THREE.Vector3(a.x,c,a.z+o)),i.push(new THREE.Vector3(a.x,c,a.z-o))}else"sphere"===s&&(i.push(a.clone()),i.push(new THREE.Vector3(a.x+o,a.y,a.z)),i.push(new THREE.Vector3(a.x-o,a.y,a.z)),i.push(new THREE.Vector3(a.x,a.y+o,a.z)),i.push(new THREE.Vector3(a.x,a.y-o,a.z)),i.push(new THREE.Vector3(a.x,a.y,a.z+o)),i.push(new THREE.Vector3(a.x,a.y,a.z-o)));
+                } else {
+                    // --- 修改: 遍历 Group/Mesh 获取所有唯一顶点 (忽略旋转) ---
+                    const n=new Set,r=[]; // r (即 i) 存储世界坐标
+                    
+                    const processMeshVertices = (mesh) => {
+                        const t = mesh.geometry.attributes.position;
+                        if (!t) return;
+                        
+                        // --- MODIFICATION: 创建一个只包含位置和缩放，不含旋转的矩阵 ---
+                        const matrix = new THREE.Matrix4();
+                        matrix.compose(mesh.position, new THREE.Quaternion(0,0,0,1), mesh.scale);
+                        // --- END MODIFICATION ---
+
+                        const o = new THREE.Vector3;
+                        
+                        for(let e=0; e < t.count; e++) {
+                            o.fromBufferAttribute(t, e);
+                            // mesh.localToWorld(o); // 转换为世界坐标 (旧方法，会包含旋转)
+                            o.applyMatrix4(matrix); // (新方法) 转换为世界坐标，但忽略旋转
+                            
+                            const t_str = `${o.x.toFixed(3)},${o.y.toFixed(3)},${o.z.toFixed(3)}`;
+                            if(!n.has(t_str)) {
+                                r.push(o.clone());
+                                n.add(t_str);
+                            }
+                        }
+                    };
+
+                    if (currentMesh.isMesh) {
+                        processMeshVertices(currentMesh);
+                    } else {
+                        currentMesh.traverse(child => {
+                            if (child.isMesh) processMeshVertices(child);
+                        });
+                    }
+                    i = r;
+                    // --- 修改结束 ---
+                }
+
+                // 绘制辅助线 (逻辑不变)
+                i.forEach(t=>{
+                    if(projectionStep>=1){ // W 面 (Purple, Label "V")
+                        const i=t.clone();i.x=0.01; 
+                        const o=new THREE.BufferGeometry().setFromPoints([t,i]);projectionLinesGroup.add(new THREE.Line(o,e))
+                    }
+                    if(projectionStep>=2){ // H 面 (Green, Label "H")
+                        const i=t.clone();i.y=.01;
+                        const o=new THREE.BufferGeometry().setFromPoints([t,i]);projectionLinesGroup.add(new THREE.Line(o,e))
+                    }
+                    if(projectionStep>=3){ // V 面 (Pink, Label "W")
+                        const i=t.clone();i.z=.01; 
+                        const o=new THREE.BufferGeometry().setFromPoints([t,i]);projectionLinesGroup.add(new THREE.Line(o,e))
+                    }
+                });
+            };
+
+            // 修改: currentShape 可能是 'custom'
+            const isCurves = ["cylinder","cone","frustum","sphere"].includes(currentShape);
+            projectStandard(isCurves); 
+            projectWPlane(isCurves);   
+            projectAuxiliaryLines(isCurves); 
+
+            if (projectionStep >= 4) {
+                projectionStep = 0;
+            }
+        }
+
+
+        // onWindowResize (确保更新渲染器和相机)
+        function onWindowResize(){
+            const container = document.getElementById("canvas-container");
+            if (container && container.clientWidth > 0 && container.clientHeight > 0) {
+                 camera.aspect = container.clientWidth / container.clientHeight;
+                 camera.updateProjectionMatrix();
+                 renderer.setSize(container.clientWidth, container.clientHeight);
+             }
+        }
+
+        /* --- 修改： 移植 g1020.html 的 animate() 函数 --- */
+        function animate(){
+            requestAnimationFrame(animate);
+
+            if (isUnfolding && originalHPlaneState && originalWPlaneState && originalVPlaneState) {
+                unfoldProgress = Math.min(1, unfoldProgress + unfoldSpeed);
+
+                // --- V和W的动画逻辑 (W为锚点) ---
+
+                // W-Plane (Purple, Label V) -> ANCHOR at (5, 5, 0)
+                wPlane.position.lerpVectors(originalWPlaneState.position, wTargetPos, unfoldProgress);
+                wPlane.rotation.y = THREE.MathUtils.lerp(originalWPlaneState.rotation.y, wTargetRot.y, unfoldProgress);
+                wPlane.rotation.x = THREE.MathUtils.lerp(originalWPlaneState.rotation.x, wTargetRot.x, unfoldProgress);
+                wPlane.rotation.z = THREE.MathUtils.lerp(originalWPlaneState.rotation.z, wTargetRot.z, unfoldProgress);
+
+
+                // V-Plane (Pink, Label W) -> MOVES RIGHT to (15, 5, 0)
+                vPlane.position.lerpVectors(originalVPlaneState.position, vTargetPos, unfoldProgress);
+                vPlane.rotation.x = THREE.MathUtils.lerp(originalVPlaneState.rotation.x, vTargetRot.x, unfoldProgress); 
+                vPlane.rotation.y = THREE.MathUtils.lerp(originalVPlaneState.rotation.y, vTargetRot.y, unfoldProgress);
+                vPlane.rotation.z = THREE.MathUtils.lerp(originalVPlaneState.rotation.z, vTargetRot.z, unfoldProgress);
+
+                
+                // H-Plane (Green, Label H) -> MOVES DOWN to (5, -5, 0) and ROTATES
+                hPlane.position.lerpVectors(originalHPlaneState.position, hTargetPos, unfoldProgress);
+                
+                // H-Plane X and Y rotation (标准展开)
+                hPlane.rotation.x = THREE.MathUtils.lerp(originalHPlaneState.rotation.x, hTargetRot.x, unfoldProgress); // hTargetRot.x is 0
+                hPlane.rotation.y = THREE.MathUtils.lerp(originalHPlaneState.rotation.y, hTargetRot.y, unfoldProgress); // hTargetRot.y is 0
+
+                // --- H-Plane Z-axis rotation (Conditional) ---
+                // 1. 根据当前形状判断H面的目标Z轴旋转
+                // [注意] 'custom' 形状不旋转
+                let targetZRotation = (currentShape === 'hexagonalPrism') ? Math.PI / 2 : 0;
+                
+                // 2. Animate Z-axis rotation from its original (0) to the targetZRotation
+                hPlane.rotation.z = THREE.MathUtils.lerp(originalHPlaneState.rotation.z, targetZRotation, unfoldProgress);
+                
+                if (unfoldProgress === 1) {
+                    isUnfolding = false;
+                }
+                
+            } else if (!isUnfolding) {
+                // Rotation logic is correct based on labels
+                rotateX&&currentMesh&&(currentMesh.rotation.x+=.01); // Red Y
+                rotateY&&currentMesh&&(currentMesh.rotation.y+=.01); // Green Z
+                rotateZ&&currentMesh&&(currentMesh.rotation.z+=.01); // Blue X
+            }
+
+            controls.update(); // OrbitControls 需要在 animate 循环中更新
+            renderer.render(scene,camera);
+        }
+        /* --- 修改结束 --- */
+
+        // resetProjection (适配 V@Z=0, W@X=0)
+        function resetProjection(){
+            projectionStep=0;
+            
+            // 清除所有投影线
+            clearProjectionsFromObject(hPlane);
+            clearProjectionsFromObject(vPlane);
+            clearProjectionsFromObject(wPlane);
+            clearAuxiliaryLines(); // 清除辅助线
+
+            // 重置 Sprite 标签的本地位置
+            projectionPlaneLabels.forEach(label => {
+                label.position.set(4, 4, 0.1); 
+            });
+
+            // Reset plane positions/rotations to standard first angle
+            hPlane&&originalHPlaneState&&(hPlane.rotation.copy(originalHPlaneState.rotation),hPlane.position.copy(originalHPlaneState.position));
+            wPlane&&originalWPlaneState&&(wPlane.rotation.copy(originalWPlaneState.rotation),wPlane.position.copy(originalWPlaneState.position)); // Reset W (X=0)
+            vPlane&&originalVPlaneState&&(vPlane.rotation.copy(originalVPlaneState.rotation),vPlane.position.copy(originalVPlaneState.position)); // Reset V (Z=0)
+
+            currentMesh&&(currentMesh.visible=!0,currentMesh.rotation.set(0,0,0),rotateX=rotateY=rotateZ=!1,["x","y","z"].forEach(e=>{
+                const btn = document.getElementById(`rotate-${e}-btn`);
+                if(btn) {
+                   btn.style.background="";
+                   btn.style.color="rgb(0, 123, 255)";
+                   btn.classList.remove("active");
+                }
+             }));
+
+            axesHelper&&(axesHelper.visible=!0);
+
+            isUnfolding = false;
+            // unfoldStep = 0; // (移除) 不再需要
+            unfoldProgress = 0;
+        }
+
+        // --- Event Binding ---
+        init();
+
+        document.querySelector(".controls-panel").addEventListener("wheel", e => { e.stopPropagation(); }, false);
+
+        document.querySelectorAll('.collapsible-group .control-title').forEach(titleEl => {
+            titleEl.addEventListener('click', function() {
+                this.closest('.collapsible-group').classList.toggle('expanded');
+            });
+        });
+
+        document.querySelectorAll(".shape-btn").forEach(e => { e.addEventListener("click", function() { document.querySelectorAll(".shape-btn").forEach(e => e.classList.remove("active")), this.classList.add("active"), currentShape = this.dataset.shape, createShape(currentShape) }) });
+        document.getElementById("next-step-btn").addEventListener("click", () => { projectionStep++, createProjection(); if (showProjectionDetails) showProjectionProcess(); });
+
+        /* --- 修改：移植 g1020.html 的 expand-projection-btn 逻辑 --- */
+        document.getElementById("expand-projection-btn").addEventListener("click", () => {
+            if (isUnfolding || !originalHPlaneState) return;
+            currentMesh && (currentMesh.visible = !1);
+            axesHelper && (axesHelper.visible = !1);
+
+            // 确保平面处于其 3D 初始状态
+            hPlane.position.copy(originalHPlaneState.position);
+            hPlane.rotation.copy(originalHPlaneState.rotation);
+            wPlane.position.copy(originalWPlaneState.position); // W @ X=0
+            wPlane.rotation.copy(originalWPlaneState.rotation);
+            vPlane.position.copy(originalVPlaneState.position); // V @ Z=0
+            vPlane.rotation.copy(originalVPlaneState.rotation);
+
+            projectionStep = 3; // 投影所有3个视图
+            createProjection();
+            clearAuxiliaryLines(); // 清除辅助线
+
+            // 启动动画状态机
+            isUnfolding = true;
+            unfoldProgress = 0;
+            // (不再需要 unfoldStep 或 V-plane snap)
+        });
+        /* --- 修改结束 --- */
+
+        document.getElementById("reset-projection-btn").addEventListener("click", () => { resetProjection(); if (showProjectionDetails) clearProjectionMarkers(); });
+        
+        // 新增：投影标记控制事件绑定
+        document.getElementById("toggle-markers-btn").addEventListener("click", function() {
+            showProjectionDetails = !showProjectionDetails;
+            this.classList.toggle("active", showProjectionDetails);
+            this.innerHTML = `<i class="fas fa-map-marker-alt"></i> ${showProjectionDetails ? "隐藏投影标记" : "显示投影标记"}`;
+            
+            if (showProjectionDetails) {
+                showProjectionProcess();
+            } else {
+                clearProjectionMarkers();
+            }
+        });
+        
+        document.getElementById("show-projection-process-btn").addEventListener("click", function() {
+            // 自动演示投影过程
+            projectionStep = 0;
+            resetProjection();
+            
+            setTimeout(() => {
+                projectionStep = 1;
+                createProjection();
+                if (showProjectionDetails) showProjectionProcess();
+            }, 500);
+            
+            setTimeout(() => {
+                projectionStep = 2;
+                createProjection();
+                if (showProjectionDetails) showProjectionProcess();
+            }, 1500);
+            
+            setTimeout(() => {
+                projectionStep = 3;
+                createProjection();
+                if (showProjectionDetails) showProjectionProcess();
+            }, 2500);
+        });
+
+        // Rotation buttons (Correct mapping)
+        ["x", "y", "z"].forEach(e => {
+            const t = document.getElementById(`rotate-${e}-btn`);
+            t.addEventListener("click", () => {
+                let i;
+                if ("x" === e) { rotateZ = !rotateZ; i = rotateZ; } // X -> Blue Z
+                else if ("y" === e) { rotateX = !rotateX; i = rotateX; } // Y -> Red X
+                else if ("z" === e) { rotateY = !rotateY; i = rotateY; } // Z -> Green Y
+
+                t.style.background = i ? "rgb(0, 123, 255)" : "",
+                t.style.color = i ? "#fff" : "rgb(0, 123, 255)",
+                t.classList.toggle("active", i)
+            })
+        });
+
+        document.getElementById("reset-rotation-btn").addEventListener("click", () => { currentMesh && currentMesh.rotation.set(0, 0, 0), rotateX = rotateY = rotateZ = !1, document.querySelectorAll("#rotate-x-btn, #rotate-y-btn, #rotate-z-btn").forEach(e => { e.style.background = "", e.style.color = "rgb(0, 123, 255)", e.classList.remove("active") }) });
+        document.getElementById("scale-slider").addEventListener("input", function() { const e = parseFloat(this.value); currentMesh && currentMesh.scale.set(e, e, e), document.getElementById("scale-value").textContent = e.toFixed(1) });
+        document.getElementById("zoom-in-btn").addEventListener("click", () => controls.target.distanceTo(camera.position) > 5 ? camera.position.multiplyScalar(.9) : null);
+        document.getElementById("zoom-out-btn").addEventListener("click", () => camera.position.multiplyScalar(1.1));
+        document.getElementById("height-slider").addEventListener("input", function() { document.getElementById("height-value").textContent = parseFloat(this.value).toFixed(1), createShape(currentShape) });
+        document.getElementById("radius-slider").addEventListener("input", function() { document.getElementById("radius-value").textContent = parseFloat(this.value).toFixed(1), createShape(currentShape) });
+        
+        // --- 修改: 外观设置现在需要遍历 Group ---
+        document.getElementById("shininess-slider").addEventListener("input", function() { 
+            const e = parseInt(this.value); 
+            if (currentMesh) {
+                currentMesh.traverse(child => {
+                    if (child.isMesh && child.material) {
+                        child.material.shininess = e;
+                    }
+                });
+            }
+            document.getElementById("shininess-value").textContent = e 
+        });
+        document.querySelectorAll(".color-btn").forEach(e => { 
+            e.addEventListener("click", function() { 
+                document.querySelectorAll(".color-btn").forEach(e => e.classList.remove("active")), this.classList.add("active");
+                if (currentMesh) {
+                     currentMesh.traverse(child => {
+                        if (child.isMesh && child.material) {
+                            child.material.color.setStyle(this.dataset.color);
+                        }
+                    });
+                }
+            }) 
+        });
+        
+        document.getElementById("ambient-light-btn").addEventListener("click", function() { ambientLight.visible = !ambientLight.visible, this.classList.toggle("active", ambientLight.visible), this.innerHTML = `<i class="fas fa-sun"></i> 环境光 (${ambientLight.visible ? "开" : "关"})` });
+        document.getElementById("directional-light-btn").addEventListener("click", function() { directionalLight.visible = !directionalLight.visible, this.classList.toggle("active", directionalLight.visible), this.innerHTML = `<i class="fas fa-sun"></i> 平行光 (${directionalLight.visible ? "开" : "关"})` });
+
+        /* --- 新增: 文件上传事件绑定 --- */
+        document.getElementById('file-input').addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            // 显示 loading
+            loadingManager.classList.add('show');
+
+            const reader = new FileReader();
+            const extension = file.name.split('.').pop().toLowerCase();
+
+            const onLoadCallback = (object) => {
+                replaceCurrentModel(object); // 使用新函数处理加载的模型
+                loadingManager.classList.remove('show');
+            };
+
+            const onErrorCallback = (error) => {
+                console.error('Error loading model:', error);
+                alert('模型加载失败! 请检查文件格式或控制台报错。');
+                loadingManager.classList.remove('show');
+            };
+
+            if (extension === 'stl') {
+                reader.onload = (e) => {
+                    try {
+                        const geometry = stlLoader.parse(e.target.result);
+                        onLoadCallback(geometry); // 传递 geometry
+                    } catch (error) {
+                        onErrorCallback(error);
+                    }
+                };
+                reader.readAsArrayBuffer(file);
+            } else if (extension === 'obj') {
+                reader.onload = (e) => {
+                    try {
+                        const group = objLoader.parse(e.target.result);
+                        onLoadCallback(group); // 传递 group
+                    } catch (error) {
+                        onErrorCallback(error);
+                    }
+                };
+                reader.readAsText(file);
+            } else if (extension === 'gltf' || extension === 'glb') {
+                reader.onload = (e) => {
+                    gltfLoader.parse(e.target.result, '', (gltf) => {
+                        onLoadCallback(gltf.scene); // 传递 scene
+                    }, onErrorCallback);
+                };
+                reader.readAsArrayBuffer(file);
+            } else {
+                alert('不支持的文件格式: ' + extension);
+                onErrorCallback('Unsupported file type');
+            }
+        });
+    
+    </script>
+</body>
+</html>
